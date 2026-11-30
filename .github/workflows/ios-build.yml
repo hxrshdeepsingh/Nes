@@ -1,0 +1,92 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build iOS (iOS 15+)
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    env:
+      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Import Apple signing certificate
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Download provisioning profile
+        uses: apple-actions/download-provisioning-profiles@v7
+        with:
+          bundle-id: ${{ vars.IOS_BUNDLE_ID }}
+          profile-type: IOS_APP_STORE
+          issuer-id: ${{ vars.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ vars.APPSTORE_API_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+
+      - name: Initialize Tauri iOS
+        run: pnpm tauri ios init --ci
+
+      - name: Build signed IPA
+        run: |
+          pnpm tauri ios build \
+            --ci \
+            --export-method app-store-connect \
+            --build-number "${GITHUB_RUN_NUMBER}"
+
+      - name: Collect IPA
+        shell: bash
+        run: |
+          mkdir -p artifacts
+
+          IPA=$(find src-tauri/gen/apple/build \
+            -type f -name "*.ipa" -print -quit)
+
+          if [ -z "$IPA" ]; then
+            echo "IPA file was not generated"
+            exit 1
+          fi
+
+          cp "$IPA" artifacts/NESPlayer.ipa
+          echo "IPA successfully generated"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NESPlayer-iOS
+          path: artifacts/NESPlayer.ipa
+          if-no-files-found: error
+          retention-days: 14
