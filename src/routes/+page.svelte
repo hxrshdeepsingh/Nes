@@ -1,156 +1,361 @@
+
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { readFile } from "@tauri-apps/plugin-fs";
+  import { impactFeedback } from "@tauri-apps/plugin-haptics";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  let romName = $state("");
+  let status = $state("Choose an NES game to begin.");
+  let loading = $state(false);
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  let romUrl: string | null = null;
+
+  async function openROM() {
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        fileAccessMode: "copy",
+        filters: [
+          {
+            name: "NES ROM",
+            extensions: ["nes"]
+          }
+        ]
+      });
+
+      if (!selected || Array.isArray(selected)) return;
+
+      loading = true;
+      status = "Loading ROM...";
+
+      const bytes = await readFile(selected);
+
+      // Create a browser-compatible Blob from the ROM bytes.
+      const buffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(buffer).set(bytes);
+
+      const blob = new Blob([buffer], {
+        type: "application/octet-stream"
+      });
+
+      if (romUrl) URL.revokeObjectURL(romUrl);
+      romUrl = URL.createObjectURL(blob);
+
+      romName = selected.split(/[\\/]/).pop() ?? "NES Game";
+
+      startEmulator();
+    } catch (error) {
+      console.error(error);
+      status = "Could not open ROM. Check file permissions.";
+      loading = false;
+    }
+  }
+
+  function startEmulator() {
+    const w = window as any;
+
+    const game = document.getElementById("game");
+    if (!game || !romUrl) return;
+
+    game.replaceChildren();
+
+    // EmulatorJS configuration
+    w.EJS_player = "#game";
+    w.EJS_core = "nes";
+    w.EJS_gameUrl = romUrl;
+    w.EJS_gameName = romName;
+    w.EJS_pathtodata = new URL("data/", document.baseURI).href;
+    w.EJS_startOnLoaded = true;
+
+    const oldScript = document.getElementById("emulator-loader");
+    oldScript?.remove();
+
+    const script = document.createElement("script");
+    script.id = "emulator-loader";
+    script.src = new URL("data/loader.js", document.baseURI).href;
+
+    script.onload = () => {
+      loading = false;
+      status = `Loading ${romName}...`;
+    };
+
+    script.onerror = () => {
+      loading = false;
+      status = "EmulatorJS failed to load. Check public/data/loader.js.";
+    };
+
+    document.body.appendChild(script);
+  }
+
+  async function vibrate() {
+    try {
+      await impactFeedback("medium");
+      status = "Vibration triggered.";
+    } catch (error) {
+      console.error(error);
+      status = "Haptic feedback unavailable on this device.";
+    }
   }
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<svelte:head>
+  <title>NES Player</title>
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#101114" />
+</svelte:head>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on thor.</p>
+<main class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">🎮</div>
+      <div>
+        <h1>NES Player</h1>
+        <p>Offline game player</p>
+      </div>
+    </div>
+  </header>
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+  <section class="game-area">
+    <div id="game"></div>
+
+    {#if !romName}
+      <div class="empty-state">
+        <div class="big-icon">🕹️</div>
+        <h2>Ready to play?</h2>
+        <p>Open an NES ROM from your device.</p>
+        <button class="primary" onclick={openROM}>
+          <span>＋</span> Open ROM
+        </button>
+      </div>
+    {/if}
+  </section>
+
+  <footer>
+    <div class="game-info">
+      <span class="status-dot"></span>
+      <span>{status}</span>
+    </div>
+
+    <div class="actions">
+      <button class="secondary" onclick={openROM} disabled={loading}>
+        <span>📂</span> Open ROM
+      </button>
+
+      <button class="secondary" onclick={vibrate}>
+        <span>📳</span> Vibrate
+      </button>
+    </div>
+  </footer>
 </main>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
+  :global(*) {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  a:hover {
-    color: #24c8db;
+  :global(html),
+  :global(body),
+  :global(#app) {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
-  input,
+  :global(body) {
+    font-family: Inter, system-ui, sans-serif;
+    background: #101114;
+    color: white;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  :global(button) {
+    font: inherit;
+    touch-action: manipulation;
+  }
+
+  .app {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding:
+      max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    background: #101114;
+  }
+
+  header {
+    flex-shrink: 0;
+    padding-bottom: 18px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-icon {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    background: #252830;
+    border-radius: 13px;
+    font-size: 23px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  header p {
+    margin: 3px 0 0;
+    color: #9296a1;
+    font-size: 12px;
+  }
+
+  .game-area {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    background: #08090b;
+    border: 1px solid #292c34;
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #game {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 20px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .empty-state button {
+    pointer-events: auto;
+  }
+
+  .big-icon {
+    font-size: 58px;
+    margin-bottom: 15px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 22px;
+  }
+
+  .empty-state p {
+    color: #9296a1;
+    font-size: 14px;
+    margin: 9px 0 22px;
+  }
+
   button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
+    border: 0;
+    border-radius: 11px;
+    padding: 13px 18px;
+    font-weight: 600;
+    cursor: pointer;
   }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
 
+  button:disabled {
+    opacity: 0.5;
+  }
+
+  .primary {
+    color: white;
+    background: #e53e50;
+    min-width: 160px;
+  }
+
+  footer {
+    flex-shrink: 0;
+    padding-top: 14px;
+  }
+
+  .game-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #a1a4ae;
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    margin-bottom: 12px;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #4cce8a;
+    flex-shrink: 0;
+  }
+
+  .actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .secondary {
+    flex: 1;
+    background: #252830;
+    color: white;
+    font-size: 13px;
+  }
+
+  @media (orientation: landscape) {
+    header {
+      padding-bottom: 8px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+    }
+
+    footer {
+      padding-top: 8px;
+    }
+
+    .game-info {
+      margin-bottom: 6px;
+    }
+
+    button {
+      padding: 9px 14px;
+    }
+  }
 </style>
