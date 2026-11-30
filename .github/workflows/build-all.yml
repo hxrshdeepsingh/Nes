@@ -1,4 +1,4 @@
-name: Build NES Player - All Platforms
+name: Build - All Platform
 
 on:
   workflow_dispatch:
@@ -225,8 +225,7 @@ jobs:
       NDK_VERSION: "27.1.12297006"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -277,8 +276,11 @@ jobs:
       - name: Initialize Android
         run: pnpm tauri android init --ci
 
-      - name: Build Android APK and AAB
-        run: pnpm tauri android build --ci
+      - name: Build Android APK
+        run: pnpm tauri android build --ci --apk
+
+      - name: Build Android AAB
+        run: pnpm tauri android build --ci --aab
 
       - name: Collect Android binaries
         shell: bash

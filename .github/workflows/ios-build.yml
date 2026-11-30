@@ -22,7 +22,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12.4.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -44,6 +44,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build
 
       - name: Initialize Tauri iOS
         run: pnpm tauri ios init --ci
