@@ -145,87 +145,6 @@ jobs:
           retention-days: 14
 
   # -------------------------
-  # ANDROID
-  # -------------------------
-  build-android:
-    name: Build Android APK + AAB
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
-
-    env:
-      NDK_VERSION: "27.1.12297006"
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.4.1
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and NDK
-        run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;${NDK_VERSION}"
-
-      - name: Configure Android environment
-        run: |
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> $GITHUB_ENV
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> $GITHUB_ENV
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Initialize Android
-        run: pnpm tauri android init --ci
-
-      - name: Build Android APK and AAB
-        run: pnpm tauri android build --ci
-
-      - name: Collect Android binaries
-        shell: bash
-        run: |
-          mkdir -p artifacts
-
-          find src-tauri/gen/android/app/build/outputs \
-            -type f \( -name "*.apk" -o -name "*.aab" \) \
-            -exec cp {} artifacts/ \;
-
-          if [ -z "$(ls -A artifacts)" ]; then
-            echo "No Android binaries generated"
-            exit 1
-          fi
-
-          ls -lh artifacts
-
-      - name: Upload Android binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: NESPlayer-Android
-          path: artifacts/
-          if-no-files-found: error
-          retention-days: 14
-
-  # -------------------------
   # IOS - UNSIGNED
   # -------------------------
   build-ios:
@@ -291,5 +210,97 @@ jobs:
         with:
           name: NESPlayer-iOS-Unsigned
           path: artifacts/NESPlayer-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  # -------------------------
+  # ANDROID
+  # -------------------------
+  build-android:
+    name: Build Android APK + AAB
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    env:
+      NDK_VERSION: "27.1.12297006"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
+
+      - name: Install Android SDK and NDK
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${NDK_VERSION}"
+
+      - name: Configure Android environment
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize Android
+        run: pnpm tauri android init --ci
+
+      - name: Build Android APK and AAB
+        run: pnpm tauri android build --ci
+
+      - name: Collect Android binaries
+        shell: bash
+        run: |
+          mkdir -p artifacts
+
+          find src-tauri/gen/android/app/build/outputs \
+            -type f \( -name "*.apk" -o -name "*.aab" \) \
+            -exec cp {} artifacts/ \;
+
+          if [ -z "$(ls -A artifacts)" ]; then
+            echo "No Android binaries generated"
+            find src-tauri/gen/android/app/build/outputs -type f
+            exit 1
+          fi
+
+          ls -lh artifacts
+
+      - name: Upload Android binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: NESPlayer-Android
+          path: artifacts/
           if-no-files-found: error
           retention-days: 14
